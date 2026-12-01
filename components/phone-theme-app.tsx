@@ -16,6 +16,7 @@ import {
   Wallpaper,
 } from "lucide-react";
 import CSSSchemeBar from "@/components/ui/css-scheme-picker";
+import { SplashPickerPage } from "@/components/splash/picker";
 import { GlassIcon } from "@/components/ui/glass-icon";
 import { normalizeThemeProfile, resolveActiveIconSkins, DEFAULT_THEME_PROFILE, type ThemeProfile } from "@/lib/theme-types";
 import type { DesktopIconId, IconId } from "@/lib/desktop-config";
@@ -67,7 +68,8 @@ type ThemeSection =
   | "widgets"
   | "case"
   | "text"
-  | "css";
+  | "css"
+  | "splash";
 
 type ThemeMenuItemSection = Exclude<ThemeSection, "menu"> | "transfer" | "reset";
 type WallpaperSliderField = "wallpaperOpacity" | "wallpaperBlur" | "wallpaperScale" | "wallpaperX" | "wallpaperY";
@@ -127,6 +129,10 @@ function IconCode() {
   return <Code2 size={22} strokeWidth={1.75} />;
 }
 
+function IconSplash() {
+  return <Smartphone size={22} strokeWidth={1.75} />;
+}
+
 function IconTransfer() {
   return <Download size={22} strokeWidth={1.75} />;
 }
@@ -152,6 +158,7 @@ const MENU_ITEMS: Array<{
   { section: "case", icon: IconCase, label: "状态栏", color: BINDING_ACCENTS.memory, glass: "status-bar" },
   { section: "text", icon: IconText, label: "文字", color: BINDING_ACCENTS.identity, glow: `color-mix(in srgb, ${BINDING_ACCENTS.identity} 35%, transparent)`, glass: "text" },
   { section: "css", icon: IconCode, label: "CSS 变量", desc: "自定义全局样式变量", color: BINDING_ACCENTS.embedding, glow: `color-mix(in srgb, ${BINDING_ACCENTS.embedding} 35%, transparent)`, glass: "css" },
+  { section: "splash", icon: IconSplash, label: "开屏动画", desc: "启动画面风格", color: BINDING_ACCENTS.embedding, glow: `color-mix(in srgb, ${BINDING_ACCENTS.embedding} 35%, transparent)`, glass: "vn-assets" },
   { section: "transfer", icon: IconTransfer, label: "主题导入 / 导出", desc: "备份与迁移", color: BINDING_ACCENTS.api, glow: `color-mix(in srgb, ${BINDING_ACCENTS.api} 35%, transparent)`, glass: "theme-transfer" },
   { section: "reset", icon: IconReset, label: "恢复默认", desc: "重置外观", color: BINDING_ACCENTS.regex, glow: `color-mix(in srgb, ${BINDING_ACCENTS.regex} 30%, transparent)`, glass: "theme-reset" },
 ];
@@ -168,9 +175,10 @@ const SECTION_TITLES: Record<Exclude<ThemeSection, "menu">, string> = {
   case: "\u624B\u673A\u58F3",
   text: "\u6587\u5B57",
   css: "CSS \u53D8\u91CF",
+  splash: "\u5F00\u5C4F\u52A8\u753B",
 };
 
-const THEME_SECTIONS = new Set<string>(["menu", "palette", "wallpaper", "icons", "widgets", "case", "text", "css"]);
+const THEME_SECTIONS = new Set<string>(["menu", "palette", "wallpaper", "icons", "widgets", "case", "text", "css", "splash"]);
 
 function isThemeSection(value: string): value is ThemeSection {
   return THEME_SECTIONS.has(value);
@@ -365,29 +373,32 @@ export function PhoneThemeApp({
               </div>
             </div>
 
-            {/* Section 3: 高级 — Featured card for CSS */}
-            {(() => {
-              const cssItem = MENU_ITEMS.find(i => i.section === "css")!;
-              return (
-                <div>
-                  <h3 className="appearance-menu-section-title">Advanced</h3>
+            {/* Section 3: 高级 — 开屏动画 / CSS 变量 */}
+            <div>
+              <h3 className="appearance-menu-section-title">Advanced</h3>
+              <div className="card-grid mt-2.5">
+                {MENU_ITEMS.filter(item => ["splash", "css"].includes(item.section)).map((item) => (
                   <button
-                    className="app-card card-featured mt-2.5"
+                    key={item.section}
+                    className="app-card card-card"
                     type="button"
-                    onClick={() => setSection("css")}
+                    onClick={() => {
+                      if (item.section === "splash") setSection("splash");
+                      else if (item.section === "css") setSection("css");
+                    }}
                   >
                     <span className="card-icon card-icon-glass">
-                      <GlassIcon name={cssItem.glass} />
+                      <GlassIcon name={item.glass} />
                     </span>
-                    <div className="card-featured-body">
-                      <div className="card-featured-label">{cssItem.label}</div>
-                      <div className="card-featured-desc">{cssItem.desc}</div>
-                    </div>
-                    <span className="card-featured-chevron"><IconChevronRight /></span>
+                    <span className="card-card-body">
+                      <span className="card-label">{item.label}</span>
+                      {item.desc && <span className="card-desc">{item.desc}</span>}
+                    </span>
+                    <span className="card-card-chevron" aria-hidden="true"><IconChevronRight /></span>
                   </button>
-                </div>
-              );
-            })()}
+                ))}
+              </div>
+            </div>
 
             {/* Section 4: 系统 — 2-column card grid */}
             <div>
@@ -440,6 +451,8 @@ export function PhoneThemeApp({
           <GlobalCSSPage draft={draft} onDraftChange={onDraftChange} onApply={onApply} onNotice={onNotice} />
         ) : section === "icons" ? (
           <IconSkinPage draft={draft} onDraftChange={onDraftChange} onApply={onApply} onNotice={onNotice} />
+        ) : section === "splash" ? (
+          <SplashPickerPage onNotice={onNotice} />
         ) : (
           <div className="flex-1 overflow-y-auto items-start justify-center flex">
             <p className="ts-14 text-[var(--c-icon)]">{"\u300C"}{SECTION_TITLES[section]}{"\u300D\u529F\u80FD\u5F00\u53D1\u4E2D\u2026"}</p>

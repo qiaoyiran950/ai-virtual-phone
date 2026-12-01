@@ -9,13 +9,14 @@ import { RealityBridgeScheduler } from "@/components/reality-bridge-scheduler";
 import { MediaMaintenanceScheduler } from "@/components/media-maintenance-scheduler";
 import { DesktopShell } from "./desktop-shell";
 import { OfflinePushRevampAnnouncement } from "./offline-push-revamp-announcement";
-import { SplashAnimation } from "./splash-animation";
+import { SplashStage } from "./splash";
 import { MusicProvider } from "@/lib/music-context";
 import { hydrateKvDb, isKvHydrated } from "@/lib/kv-db";
 import { getThemeAssetMap, readThemeProfile } from "@/lib/theme-storage";
 import { resolveActiveIconSkins, type ThemeProfile } from "@/lib/theme-types";
 import { hasPendingMcpOAuthCallback } from "@/lib/tool-executor";
 import { shouldRequestPwaFullscreen } from "@/lib/pwa-display-mode";
+import { readSplashFirstPaintId } from "@/lib/splash-settings";
 
 const TEXT = {
   loading: "\u52A0\u8F7D\u4E2D...",
@@ -150,6 +151,9 @@ async function warmBuiltinFonts(shouldStop: () => boolean): Promise<void> {
 }
 
 function SplashScreen({ ready = false, onEnter }: { ready?: boolean; onEnter?: () => void }) {
+  // 开屏选择存在 localStorage 的同步提示键里：首帧就能读到，不会出现
+  // 「先播默认动画、KV 水合完再闪切」。非法/缺失都收敛到默认动画。
+  const [splashId] = useState(() => readSplashFirstPaintId());
   return (
     <main className="app-root splash-root">
       <section
@@ -159,7 +163,7 @@ function SplashScreen({ ready = false, onEnter }: { ready?: boolean; onEnter?: (
         <div className="phone-case">
           <div className="phone-frame">
             <div className="phone-shell splash-phone-screen">
-              <SplashAnimation />
+              <SplashStage id={splashId} />
               <button
                 type="button"
                 className={ready ? "splash-enter-button splash-enter-button-show" : "splash-enter-button"}

@@ -1,0 +1,183 @@
+/* ── 开屏动画选择器（外观 → Advanced → 开屏动画） ── */
+
+.splash-picker-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.splash-option {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.splash-option-thumb {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 9 / 19;
+  max-height: 190px;
+  overflow: hidden;
+  border-radius: 14px;
+  border: 1.5px solid var(--c-card-border);
+  background: #f1f2f6;
+  transition: border-color 0.18s ease, transform 0.18s ease, box-shadow 0.18s ease;
+}
+
+.splash-option-thumb > .splash-option-thumb-fill,
+.splash-option-thumb-fill > * {
+  position: absolute;
+  inset: 0;
+}
+
+.splash-option:hover .splash-option-thumb {
+  border-color: color-mix(in srgb, var(--c-icon-active) 45%, var(--c-card-border));
+}
+
+.splash-option:active .splash-option-thumb {
+  transform: scale(0.97);
+}
+
+.splash-option.is-active .splash-option-thumb {
+  border-color: var(--c-icon-active);
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--c-icon-active) 18%, transparent);
+}
+
+/* 没提供 Thumb 时的默认牌面：克制的纸感渐变 + 一道弧线，避免"空白方块" */
+.splash-option-thumb-mock {
+  background:
+    radial-gradient(120% 80% at 50% 108%, rgba(23, 75, 255, 0.16), transparent 62%),
+    linear-gradient(168deg, #fbfbfd 0%, #eef0f5 52%, #e2e7f1 100%);
+}
+
+.splash-option-thumb-mock::after {
+  content: "";
+  position: absolute;
+  left: 22%;
+  right: 22%;
+  top: 46%;
+  height: 1px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--c-icon) 40%, transparent);
+}
+
+.splash-option-check {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: grid;
+  width: 20px;
+  height: 20px;
+  place-items: center;
+  border-radius: 999px;
+  background: var(--c-icon-active);
+  color: #fff;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.18);
+}
+
+.splash-option-name {
+  font-size: calc(12.6px * var(--app-text-scale, 1));
+  font-weight: 600;
+  color: var(--c-text-title);
+  line-height: 1.3;
+}
+
+.splash-option-desc {
+  font-size: calc(10.8px * var(--app-text-scale, 1));
+  color: var(--c-text);
+  line-height: 1.35;
+}
+
+.splash-picker-current {
+  margin-top: 12px;
+  color: var(--c-text);
+}
+
+.splash-picker-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.splash-picker-actions .ui-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+/* ── 立即预览：全屏遮罩 + 一比一手机屏幕 ── */
+
+.splash-preview-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(8, 8, 12, 0.72);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  animation: splash-preview-fade 0.18s ease;
+}
+
+@keyframes splash-preview-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.splash-preview-frame {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  animation: splash-preview-pop 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes splash-preview-pop {
+  from { opacity: 0; transform: scale(0.96); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+.splash-preview-screen {
+  position: relative;
+  height: min(72vh, 600px);
+  aspect-ratio: 9 / 19;
+  width: auto;
+  overflow: hidden;
+  border-radius: 26px;
+  background: #f1f2f6;
+  box-shadow: 0 30px 70px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.12);
+}
+
+.splash-preview-bar {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+}
+
+.splash-preview-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 7px 14px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+  font-size: calc(11.7px * var(--app-text-scale, 1));
+  cursor: pointer;
+  transition: background 0.16s ease, transform 0.16s ease;
+}
+
+.splash-preview-btn:active {
+  transform: scale(0.95);
+  background: rgba(255, 255, 255, 0.18);
+}
