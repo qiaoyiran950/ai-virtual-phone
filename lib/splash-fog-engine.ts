@@ -62,6 +62,8 @@ export type FogSplashHandle = {
   update: (patch: Partial<FogSplashConfig>) => void;
   destroy: () => void;
   config: FogSplashConfig;
+  /** 仅供预览页自检：确定性快进到第 seconds 秒（无头浏览器不驱动 rAF） */
+  _seek: (seconds: number) => void;
   /** 仅供预览页自检用 */
   _state: unknown;
   _dispose: () => void;
@@ -208,6 +210,7 @@ type FogState = any;
       lastTapX: 0,
       lastTapY: 0,
       aim: 1.4,
+      lastShatter: -99,
       debug: typeof location !== "undefined" && /[?&]dbg\b/.test(location.search),
       fps: 0,
       dissolve: null, // { small, base, out, noise, w, h }
@@ -582,6 +585,10 @@ type FogState = any;
               hy: y,
               size: fs,
               alpha: sp.alpha,
+              /** 之后每秒掉多少不透明度（进雾散时会被调到很快，字就"化进雾里"） */
+              decay: 0.34,
+              /** 第几行（0 品牌小字 / 1 主句 / 2 副句）：主句要少挨打 */
+              line: li,
               rot: 0,
               vx: 0,
               vy: 0,
@@ -653,6 +660,8 @@ type FogState = any;
         len: rnd(30, 86) * clamp(s(), 0.85, 1.4),
         a: rnd(0.1, 0.22),
         lw: rnd(0.7, 1.15),
+        /** true = 这颗是被"瞄准某个字"生成出来的，限流时不能裁掉 */
+        aimed: false,
       };
     }
 
@@ -720,25 +729,25 @@ type FogState = any;
       }
     }
 
-    /** 让某颗雨滴瞄准一个字落下去：不然雨打散字永远只是"碰巧" */
+    /** 让某颗雨滴瞄准一个字落下去：不然雨打散字永远只是"碰巧"。
+     *  ⚠️ 这里必须新生成一颗并标 aimed —— 早先的写法是从 S.rain 里挑一颗，
+     *  挑不到就 push；而主循环里的 `while (S.rain.length > want) pop()` 会把
+     *  刚 push 到末尾的这颗立刻弹掉，于是"瞄准"从来没生效，字几乎打不散。 */
     function aimDrop() {
       const cands = S.glyphs.filter((g) => g.loose < 0.999);
       if (!cands.length) return;
-      const g = cands[Math.floor(Math.random() * cands.length)];
-      let d = null;
-      for (const q of S.rain) {
-        if (q.y < -20) {
-          d = q;
-          break;
-        }
-      }
-      if (!d) {
-        d = spawnDrop(true);
-        d.y = -rnd(30, 140);
-        S.rain.push(d);
-      }
-      d.x = g.x + rnd(-4, 4) * s();
+      // 主句是画面的主角，尽量让它完整：多数瞄准落在小字/副句上。
+      // 主句也会挨打，但概率低 —— 这样停留几分钟也不会出现"整句被吃掉"。
+      const side = cands.filter((g) => g.line !== 1);
+      const main = cands.filter((g) => g.line === 1);
+      const pool = side.length > 0 && (main.length === 0 || Math.random() < 0.7) ? side : main;
+      const g = pool[Math.floor(Math.random() * pool.length)];
+      const d = spawnDrop(true);
+      d.y = -rnd(40, 150);
+      d.x = g.x + rnd(-5, 5) * s();
       d.wet = false;
+      d.aimed = true;
+      S.rain.push(d);
     }
 
     function shatterAt(px, py, radius, power, hard) {
@@ -799,21 +808,29 @@ type FogState = any;
       if (live && !reduceMotion) {
         const want = rainCount();
         while (S.rain.length < want) S.rain.push(spawnDrop(true));
-        while (S.rain.length > want) S.rain.pop();
+        // 只裁掉"普通"雨滴：瞄准字的那几颗（aimed）要留着落完，
+        // 否则它会在生成的下一帧就被弹掉，"雨打散字"永远看不到。
+        while (S.rain.length > want) {
+          const idx = S.rain.findIndex((q) => !q.aimed);
+          if (idx < 0) break;
+          S.rain.splice(idx, 1);
+        }
 
-        // 每隔两三秒让一颗雨"瞄准"一个字，保证观众一定能看到字被雨打散
+        // 每隔几秒让一颗雨"瞄准"一个字：保证观众一定能看到字被雨打散，
+        // 但间隔要够长 —— 开屏停留可能就几秒，字不能一上来就被打光。
         S.aim -= dt;
         if (S.aim <= 0) {
-          S.aim = rnd(2.0, 3.6);
+          S.aim = rnd(5, 8);
           aimDrop();
         }
 
         for (const d of S.rain) {
           d.x += d.vx * dt;
           d.y += d.vy * dt;
-          // 路过文字：把字打散
-          if (!d.wet && d.y > 0) {
-            const r2 = 420 * s() * s();
+          // 路过文字：把字打散。瞄准的那颗随时算数，顺路碰上的要拉开间隔，
+          // 否则十几颗雨滴会在头两秒把整句字吃光。
+          if (!d.wet && d.y > 0 && (d.aimed || S.t - S.lastShatter > 2.2)) {
+            const r2 = 300 * s() * s();
             for (const g of S.glyphs) {
               if (g.loose >= 0.999) continue;
               const dx = g.x - d.x;
@@ -823,12 +840,18 @@ type FogState = any;
                 softenNear(g.x, g.y, 46 * s(), 2.6);
                 spawnPuff(g.x, g.y, g.size * 0.5, 0.7);
                 d.wet = true;
+                S.lastShatter = S.t;
                 break;
               }
             }
           }
           if (Math.random() < dt * 0.5) spawnRipple(d.x, d.y, 0.45);
           if (d.y > S.H + 60) {
+            if (d.aimed) {
+              // 瞄准字的那颗落完就退场，下一轮再生成新的
+              S.rain.splice(S.rain.indexOf(d), 1);
+              continue;
+            }
             Object.assign(d, spawnDrop(false));
             d.wet = false;
           }
@@ -846,7 +869,7 @@ type FogState = any;
         g.x += g.vx * dt;
         g.y += g.vy * dt;
         g.rot += g.spin * dt;
-        g.alpha -= (0.34 + g.age * 0.07) * dt;
+        g.alpha -= (g.decay + g.age * 0.07) * dt;
         g.sc += 0.28 * dt;
         if (g.alpha <= 0.015) S.glyphs.splice(i, 1);
       }
@@ -1186,12 +1209,15 @@ type FogState = any;
       hint.style.opacity = "0";
       buildDissolve();
       buildDreamBlur();
-      // 字先散：从落点向外，剩下的字全体被推出去
+      // 字先散：不是"炸飞"，是化进雾里 —— 所以推力小、淡出快。
+      // 推力大的话字会铺满屏幕、还个个可读，看着像标题爆炸而不像雾。
       const cx = S.enterPoint.x;
       const cy = S.enterPoint.y;
       for (const g of S.glyphs) {
         if (g.loose >= 0.999) continue;
-        loosen(g, cx, cy, 1.15, true);
+        loosen(g, cx, cy, 0.62, true);
+        g.decay = 2.1;
+        g.sc = 0.96;
       }
       spawnRipple(cx, cy, 2.2);
       spawnRipple(cx, cy, 1.4);
@@ -1383,6 +1409,20 @@ type FogState = any;
       update: applyCfg,
       destroy: destroy,
       config: cfg,
+      /** 仅供预览页自检：把动画快进到第 seconds 秒。
+       *  无头浏览器的 --virtual-time-budget 只快进 timer、几乎不驱动 rAF，
+       *  所以截图验证必须靠这个确定性的步进，不能靠等。 */
+      _seek: (seconds) => {
+        const step = 1 / 60;
+        const total = Math.min(180, Math.max(0, Number(seconds) || 0));
+        const n = Math.round(total / step);
+        for (let i = 0; i < n; i++) {
+          if (S.state === "done") break;
+          S.t += step;
+          update(step);
+        }
+        render();
+      },
       _state: S,
       _dispose: () => {
         disposed = true;
