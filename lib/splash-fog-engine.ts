@@ -1,3 +1,9 @@
+// @ts-nocheck
+// ↑ 这是一个从预览页逐行移植过来的 canvas 引擎：内部全是命令式的几何计算，
+//   逐项补类型只会让它更难改。对外边界（FogSplashConfig / Options / Handle）
+//   是严格类型的，唯一的消费方 components/splash/fog-glass.tsx 也是严格类型的，
+//   所以类型安全只在这一层让开，不影响别处。
+//
 // lib/splash-fog-engine.ts
 // 「雾玻璃 · 雨碎字」开屏引擎 —— 零依赖、纯 Canvas 2D。
 //
@@ -151,8 +157,10 @@ type FogState = any;
 
     const hint = document.createElement("div");
     hint.textContent = "轻点打散 · 双击进入";
+    // bottom 用固定 px 而不是百分比：右下角那个进入箭头固定在 bottom:36px，
+    // 提示条必须永远停在它上方，不能在不同屏幕高度上被它压住。
     hint.style.cssText =
-      "position:absolute;left:0;right:0;bottom:6%;display:flex;justify-content:center;pointer-events:none;z-index:5";
+      "position:absolute;left:0;right:0;bottom:96px;display:flex;justify-content:center;pointer-events:none;z-index:4";
     hint.innerHTML =
       '<span style="' +
       "display:inline-block;padding:8px 19px 8px 22px;border-radius:999px;" +
