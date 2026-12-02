@@ -19,8 +19,11 @@ export const SPLASH_SETTINGS_UPDATED_EVENT = "splash-settings-updated";
  * 已注册的开屏动画 id。新增一套动画时，这里和
  * components/splash/index.tsx 的 SPLASH_ANIMATIONS 各补一项。
  * "classic" 必须永远保留：它是所有异常路径的兜底。
+ *
+ * classic = 气泡气球（原始动画）
+ * fog     = 雾玻璃 · 雨碎字（粉百合壁纸 + 雨打散字 + 双击雾散进入）
  */
-export const SPLASH_IDS = ["classic"] as const;
+export const SPLASH_IDS = ["classic", "fog"] as const;
 export type SplashId = (typeof SPLASH_IDS)[number];
 
 export const DEFAULT_SPLASH_ID: SplashId = "classic";

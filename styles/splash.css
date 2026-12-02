@@ -181,3 +181,58 @@
   transform: scale(0.95);
   background: rgba(255, 255, 255, 0.18);
 }
+
+/* ── 「雾玻璃 · 雨碎字」 ── */
+
+/* 引擎的挂载点：铺满手机屏幕，画布自己 absolute inset:0。
+   背景先铺一层粉底，壁纸还没解码完时也不会闪白。 */
+.splash-fog-root {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: linear-gradient(160deg, #f7e3e7 0%, #eed5dc 48%, #ddbcc8 100%);
+  /* 双击进入：别让 iOS 把双击当缩放 */
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* 选择器里这张卡的牌面：粉百合的色调 + 雨丝，一眼能认出是哪套 */
+.splash-thumb-fog {
+  display: block;
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background:
+    radial-gradient(78% 52% at 50% 34%, rgba(255, 255, 255, 0.9), transparent 68%),
+    radial-gradient(90% 60% at 24% 78%, rgba(214, 146, 167, 0.55), transparent 70%),
+    linear-gradient(158deg, #f9e7ea 0%, #eccfd7 52%, #d9b3c1 100%);
+}
+
+.splash-thumb-fog-main {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 40%;
+  text-align: center;
+  font-family: "Songti SC", "Noto Serif SC", serif;
+  font-size: 13px;
+  letter-spacing: 0.16em;
+  color: #fff;
+  text-shadow: 0 1px 6px rgba(120, 52, 70, 0.55);
+}
+
+.splash-thumb-fog-rain {
+  position: absolute;
+  inset: -10% 0;
+  background-image: repeating-linear-gradient(
+    76deg,
+    rgba(255, 255, 255, 0) 0 7px,
+    rgba(255, 255, 255, 0.55) 7px 8px,
+    rgba(255, 255, 255, 0) 8px 17px
+  );
+  mask-image: linear-gradient(to bottom, transparent, #000 22%, #000 72%, transparent);
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 22%, #000 72%, transparent);
+  opacity: 0.5;
+}

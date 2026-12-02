@@ -14,7 +14,14 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
 
 import { SplashAnimation } from "../splash-animation";
+import { FogGlassSplash } from "./fog-glass";
 import { DEFAULT_SPLASH_ID, isSplashId, type SplashId } from "@/lib/splash-settings";
+
+/** 每套开屏都会拿到的 props。经典动画不理会 onEnter（它自己有箭头）。 */
+export type SplashAnimationProps = {
+  /** 动画自己认定「该进入手机了」时调用（例如双击雾散结束） */
+  onEnter?: () => void;
+};
 
 export type SplashAnimationDefinition = {
   id: SplashId;
@@ -25,8 +32,18 @@ export type SplashAnimationDefinition = {
   /** 选择器卡片里的静态牌面；不提供则用默认的渐变块 */
   Thumb?: () => ReactNode;
   /** 真正铺满手机屏幕的动画组件，必须自适应父容器尺寸 */
-  Component: () => ReactNode;
+  Component: (props: SplashAnimationProps) => ReactNode;
 };
+
+/** 选择器卡片上的小牌面：粉百合的色调 + 几道雨丝 */
+function FogThumb() {
+  return (
+    <span className="splash-thumb-fog" aria-hidden="true">
+      <span className="splash-thumb-fog-main">我把想念</span>
+      <span className="splash-thumb-fog-rain" />
+    </span>
+  );
+}
 
 /**
  * 开屏动画注册表。数组第一项必须是 classic —— 它是兜底项。
@@ -36,7 +53,15 @@ export const SPLASH_ANIMATIONS: SplashAnimationDefinition[] = [
     id: "classic",
     name: "气泡气球",
     desc: "对话气泡浮起、化作气球",
-    Component: SplashAnimation,
+    // 经典动画不接 onEnter：它自己带右下角箭头
+    Component: () => <SplashAnimation />,
+  },
+  {
+    id: "fog",
+    name: "雾玻璃 · 雨碎字",
+    desc: "粉百合湿玻璃，雨落字散，双击雾散",
+    Thumb: FogThumb,
+    Component: (props) => <FogGlassSplash onEnter={props.onEnter} />,
   },
 ];
 
@@ -88,12 +113,12 @@ function ClassicFallback() {
  * 开屏动画舞台：铺满父容器（父容器需要 position: relative）。
  * id 非法 / 动画崩溃时都会退到经典开屏，不会白屏。
  */
-export function SplashStage({ id }: { id?: string | null }) {
+export function SplashStage({ id, onEnter }: { id?: string | null; onEnter?: () => void }) {
   const definition = getSplashAnimation(id);
   const Animation = definition.Component;
   return (
     <SplashBoundary key={definition.id} fallback={<ClassicFallback />}>
-      <Animation />
+      <Animation onEnter={onEnter} />
     </SplashBoundary>
   );
 }

@@ -163,7 +163,11 @@ function SplashScreen({ ready = false, onEnter }: { ready?: boolean; onEnter?: (
         <div className="phone-case">
           <div className="phone-frame">
             <div className="phone-shell splash-phone-screen">
-              <SplashStage id={splashId} />
+              <SplashStage
+                id={splashId}
+                // 双击雾散 = 进入手机；ready 之前不给，避免在 App 还没准备好时被点进去
+                onEnter={ready ? onEnter : undefined}
+              />
               <button
                 type="button"
                 className={ready ? "splash-enter-button splash-enter-button-show" : "splash-enter-button"}

@@ -125,7 +125,12 @@ export function SplashPickerPage({ onNotice }: { onNotice: (text: string) => voi
         >
           <div className="splash-preview-frame" onClick={(event) => event.stopPropagation()}>
             <div className="splash-preview-screen">
-              <SplashStage key={`${previewId}-${previewRun}`} id={previewId} />
+              <SplashStage
+                key={`${previewId}-${previewRun}`}
+                id={previewId}
+                // 预览里双击雾散就是「演完了」，直接关掉浮层
+                onEnter={closePreview}
+              />
             </div>
             <div className="splash-preview-bar">
               <button
