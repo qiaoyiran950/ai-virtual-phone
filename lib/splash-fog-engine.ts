@@ -898,6 +898,13 @@ type FogState = any;
       return hit;
     }
 
+    /** 手指单击的打散：横向约「一行字」宽（±70），纵向只够到当前这一行（±26），
+     *  不会把上下两行的字一起掀掉 —— 用户 2026-12-03「打散的部分小一点，在一行左右」。
+     *  ⚠️ 自检用的 _tap 也走这里，两个入口共用常量，别在两处各写一份。 */
+    function tapShatter(px, py) {
+      shatterAt(px, py, 70 * s(), 1.25, true, 26 * s());
+    }
+
     // ── 主循环 ────────────────────────────────────────────────────────────
     function frame(now) {
       if (S.destroyed) return;
@@ -1393,9 +1400,7 @@ type FogState = any;
       S.lastTap = now;
       S.lastTapX = p.x;
       S.lastTapY = p.y;
-      // 手点的打散范围：横向约「一行字」宽（±70），纵向只够到当前这一行（±26），
-      // 不会把上下两行的字一起掀掉 —— 用户 2026-12-03「打散的部分小一点，在一行左右」。
-      shatterAt(p.x, p.y, 70 * s(), 1.25, true, 26 * s());
+      tapShatter(p.x, p.y);
       if (navigator.vibrate) {
         try {
           navigator.vibrate(8);
@@ -1565,7 +1570,7 @@ type FogState = any;
       },
       _state: S,
       /** 仅供预览页自检：在 (x,y) 处模拟一次单击打散 */
-      _tap: (x, y) => shatterAt(Number(x) || S.W / 2, Number(y) || S.H / 2, 70 * s(), 1.25, true, 26 * s()),
+      _tap: (x, y) => tapShatter(Number(x) || S.W / 2, Number(y) || S.H / 2),
       _dispose: () => {
         disposed = true;
         destroy();
