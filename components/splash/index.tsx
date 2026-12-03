@@ -35,11 +35,11 @@ export type SplashAnimationDefinition = {
   Component: (props: SplashAnimationProps) => ReactNode;
 };
 
-/** 选择器卡片上的小牌面：粉百合的色调 + 几道雨丝 */
+/** 选择器卡片上的小牌面：粉百合的色调 + 几道雨丝；主句用开屏同款 LoveLight */
 function FogThumb() {
   return (
     <span className="splash-thumb-fog" aria-hidden="true">
-      <span className="splash-thumb-fog-main">我把想念</span>
+      <span className="splash-thumb-fog-main">tonight I love you</span>
       <span className="splash-thumb-fog-rain" />
     </span>
   );

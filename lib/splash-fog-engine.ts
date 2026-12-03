@@ -17,14 +17,19 @@
 // 注意：
 //   · 用户明确要求「背景就用粉百合，能清晰就清晰」，所以 glassBlur/fog 的默认值
 //     都被压得很低；字底那层暖墨（scrim）是为了白字在浅色花瓣上仍可读。
+//   · 2026-12-02 用户定稿：文案换成一首 8 行英文诗（font = LoveLight，见
+//     public/splash/LoveLight-Regular.woff2），并且去掉底部那个气泡提示条。
+//     诗只有两种字号问题——原来那套「品牌小字/主句/副句」三档字号的排法会把诗
+//     切成标题+正文，所以 layoutText 改成「全篇一个字号，由最长一行反推」。
 //   · 这个文件不依赖 React，预览页（preview.html）和线上组件共用同一份逻辑。
-//   · 所有重活（壁纸/雾膜/水珠/精灵图）在初始化时烘一次，每帧只做合成 + 几十个字的绘制。
+//   · 所有重活（壁纸/雾膜/水珠/精灵图/逐字精灵）在初始化时烘一次，
+//     每帧只做合成 + 几百次 drawImage。
 //   · 对外只有 createFogSplash / FOG_SPLASH_DEFAULTS 两个出口。
 
 export type FogSplashConfig = {
   /** 壁纸地址（线上 /splash/lily.jpg） */
   bgUrl: string;
-  /** 三行文案：品牌小字 / 主句 / 副句 */
+  /** 文案，按行给。空字符串 "" = 分节：只吃一个段距，不出字 */
   lines: string[];
   /** 玻璃柔焦半径（px，逻辑像素） */
   glassBlur: number;
@@ -34,11 +39,11 @@ export type FogSplashConfig = {
   rain: number;
   /** 碎字重力倍率 0.4~2.5 */
   gravity: number;
-  /** 整体字号倍率 0.8~1.4 */
+  /** 字号倍率：1 = 最长一行正好落在屏宽 88% 里 */
   textSize: number;
   /** 字的不透明度 0.5~1 */
   textAlpha: number;
-  /** 字距倍率 0~1.6 */
+  /** 字距倍率：1 = 字体自带间距。正文是连笔手写体，拉开会把连笔撕断 */
   tracking: number;
   /** 冷/暖：0 = 冷白雾，1 = 暖粉雾 */
   warm: number;
@@ -64,6 +69,8 @@ export type FogSplashHandle = {
   config: FogSplashConfig;
   /** 仅供预览页自检：确定性快进到第 seconds 秒（无头浏览器不驱动 rAF） */
   _seek: (seconds: number) => void;
+  /** 仅供预览页自检：在 (x,y) 处模拟一次单击打散 */
+  _tap: (x: number, y: number) => void;
   /** 仅供预览页自检用 */
   _state: unknown;
   _dispose: () => void;
@@ -74,8 +81,11 @@ export type FogSplashHandle = {
 type FogState = any;
 
 // ── 小工具 ────────────────────────────────────────────────────────────────
+  // 正文用 LoveLight（googlefonts/love-light，OFL，见 public/splash/LoveLight-Regular.woff2）。
+  // 是英文连笔手写体，字面很细，所以字下的暖暗晕（sprite 里烘死了）是它可读的前提。
   const FONT_STACK =
     '"Songti SC","Noto Serif SC","Source Han Serif SC","Source Han Serif","STSong","SimSun",serif';
+  const TEXT_FONT = '"LoveLight",' + FONT_STACK;
 
   const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
   const lerp = (a, b, t) => a + (b - a) * t;
@@ -123,26 +133,40 @@ type FogState = any;
   const DEFAULTS: FogSplashConfig = {
     /** 壁纸地址（预览页塞 base64，线上是 /splash/xxx.jpg） */
     bgUrl: "",
-    /** 三行文案：品牌小字 / 主句 / 副句 */
-    lines: ["小 手 机", "我把想念藏在字里行间", "可雨一落 · 字句松散"],
+    /**
+     * 文案（用户 2026-12-02 定稿的诗，8 行两节）。
+     * 空字符串 "" = 分节（只吃一个段距，不出字），所以这里第 5 项是空行。
+     * 整块诗只用一个字号，见 layoutText()。
+     */
+    lines: [
+      "Sometimes I slip behind a door, so that",
+      "I will not be called on, or walk",
+      "hunched on sandbars below earth, not sure",
+      "if anyone in my family can love.",
+      "",
+      "Your voice is water open beneath stars,",
+      "collected from abundant rain, gone to low places.",
+      "The night is moist, the ground wet,",
+      "air still, trees silent, and tonight I love you.",
+    ],
     /** 玻璃柔焦半径（px，逻辑像素）。用户要「能清晰就清晰」，所以压得很低 */
     glassBlur: 0.9,
-    /** 白雾膜的浓度 0~1。只留薄薄一层水汽，主题是花瓣本身 */
-    fog: 0.13,
+    /** 白雾膜的浓度 0~1（用户调参给的是 0.22） */
+    fog: 0.22,
     /** 雨量倍率 0~2 */
     rain: 1.1,
     /** 碎字重力倍率 0.4~2.5 */
     gravity: 1,
-    /** 整体字号倍率 0.8~1.4 */
+    /** 字号倍率：1 = 最长一行正好落在屏宽 88% 里（上限到 96.5% 为止） */
     textSize: 1,
     /** 字的不透明度 0.5~1 */
     textAlpha: 0.97,
-    /** 字距倍率 0~1.6 */
+    /** 字距倍率：1 = 字体自带间距；正文是连笔手写体，拉开会把连笔撕断 */
     tracking: 1,
     /** 冷/暖：0 = 冷白雾，1 = 暖粉雾 */
-    warm: 0.55,
+    warm: 0.6,
     /** 字底暖墨的浓度 0~1（保证白字在浅色花瓣上可读） */
-    scrim: 0.55,
+    scrim: 0.62,
   };
 
   // ── 引擎主体 ─────────────────────────────────────────────────────────────
@@ -157,25 +181,8 @@ type FogState = any;
       "position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:manipulation;cursor:pointer";
     container.appendChild(canvas);
 
-    const hint = document.createElement("div");
-    hint.textContent = "轻点打散 · 双击进入";
-    // bottom 用固定 px 而不是百分比：右下角那个进入箭头固定在 bottom:36px，
-    // 提示条必须永远停在它上方，不能在不同屏幕高度上被它压住。
-    hint.style.cssText =
-      "position:absolute;left:0;right:0;bottom:96px;display:flex;justify-content:center;pointer-events:none;z-index:4";
-    hint.innerHTML =
-      '<span style="' +
-      "display:inline-block;padding:8px 19px 8px 22px;border-radius:999px;" +
-      "background:rgba(255,252,253,.7);" +
-      "box-shadow:0 1px 0 rgba(255,255,255,.85) inset,0 0 0 1px rgba(255,255,255,.5),0 3px 14px rgba(122,52,72,.16);" +
-      "backdrop-filter:blur(7px);-webkit-backdrop-filter:blur(7px);" +
-      "color:#6d2b41;font:400 11px/1.5 " + FONT_STACK + ";letter-spacing:.3em;text-indent:.3em;" +
-      "text-shadow:0 1px 0 rgba(255,255,255,.65);" +
-      '">轻点打散 · 双击进入</span>';
-    hint.style.opacity = "0";
-    hint.style.transition = "opacity 1.1s ease";
-    container.appendChild(hint);
-
+    // 提示条已按用户要求去掉（2026-12-02「底下那个气泡提示不要」）。
+    // 进入的主路径是「双击任意处」，兜底是右下角那个箭头，所以不再需要这行字。
     const ctx = canvas.getContext("2d") as CanvasRenderingContext2D;
     const reduceMotion =
       typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -197,6 +204,8 @@ type FogState = any;
       puffs: [],
       stars: [],
       puffSprite: null,
+      /** 逐字精灵 char → {cv,w,h}，见 buildGlyphSprites() */
+      sprites: null,
       state: "boot", // boot | live | entering | done
       t: 0,
       last: 0,
@@ -205,7 +214,6 @@ type FogState = any;
       enterPoint: { x: 0, y: 0 },
       sharpMix: 0,
       fogAlpha: 1,
-      hintTimer: 0,
       lastTap: 0,
       lastTapX: 0,
       lastTapY: 0,
@@ -528,67 +536,123 @@ type FogState = any;
     }
 
     // ── 文字排版（逐字成粒子，为"打散"做准备） ───────────────────────────
+    /**
+     * 整首诗的排版。
+     *
+     * 早先是「三行 × 三档字号」（品牌小字 11.5 / 主句 25 / 副句 13），那是海报的排法；
+     * 文案换成整首英文诗（8 行两节）后，三档字号会把诗切成标题+正文，读起来像 PPT。
+     * 现在按诗的标准做法：**全篇一个字号**，由「最长一行刚好塞进可用宽度」反推，
+     * 再用行高 + 段距排出两节，整块垂直居中。
+     *
+     * 字距（tracking）的语义也换了：正文是连笔手写体，字距拉开会把连笔撕断，
+     * 所以 1 = 字体自带的间距（0 额外间距），往两边调才是加/减。
+     */
     function layoutText() {
       S.glyphs.length = 0;
-      const lines = cfg.lines && cfg.lines.length ? cfg.lines : DEFAULTS.lines;
-      const scale = s() * cfg.textSize;
-      const spec = [
-        { size: 11.5 * scale, track: 5.6 * scale * cfg.tracking, alpha: 0.82, y: 0.3 },
-        { size: 25 * scale, track: 1.6 * scale * cfg.tracking, alpha: 1.0, y: 0 },
-        { size: 13 * scale, track: 2.8 * scale * cfg.tracking, alpha: 0.92, y: 0 },
-      ];
+      S.sprites = new Map();
+      S.textBox = null;
+
+      const src = cfg.lines && cfg.lines.length ? cfg.lines : DEFAULTS.lines;
+      const lines = Array.prototype.map.call(src, (t) => String(t == null ? "" : t));
+      const availW = S.W * 0.88;
+      const REF = 40;
 
       ctx.save();
-      const blockTop = S.H * 0.3;
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+
+      // 1) 在 REF 下量一次（空行跳过）→ 反推字号
+      ctx.font = "400 " + REF + "px " + TEXT_FONT;
+      let maxRefW = 1;
+      for (const t of lines) {
+        if (!t.trim()) continue;
+        maxRefW = Math.max(maxRefW, ctx.measureText(t).width);
+      }
+      // cfg.textSize = 1 时最长一行正好落在 availW 里；调大只允许到画布边缘（0.965W）
+      const fitPure = (availW / maxRefW) * REF;
+      const hardMax = ((S.W * 0.965) / maxRefW) * REF;
+      let size = Math.min(fitPure * cfg.textSize, hardMax, 34 * s());
+
+      const leadOf = (sz) => sz * 1.72;
+      const gapOf = (sz) => sz * 0.66; // 空行（= 分节）在行高之外再吃的一口
+      const trackOf = (sz) => (cfg.tracking - 1) * sz * 0.18;
+
+      // 2) 太高就继续压（极端长文案 / 矮屏幕也不会溢出）
+      for (let guard = 0; guard < 5; guard++) {
+        let h = 0;
+        for (const t of lines) h += t.trim() ? leadOf(size) : leadOf(size) + gapOf(size);
+        h -= leadOf(size);
+        if (h <= S.H * 0.74) break;
+        size *= Math.max(0.7, (S.H * 0.74) / h);
+      }
+
+      const lead = leadOf(size);
+      const gap = gapOf(size);
+      const track = trackOf(size);
+
+      // 3) 先算每行的中线 y，再整块垂直居中
+      const ys = [];
+      let y = 0;
+      for (const t of lines) {
+        if (!t.trim()) {
+          ys.push(null);
+          y += lead + gap;
+          continue;
+        }
+        ys.push(y);
+        y += lead;
+      }
+      const filled = ys.filter((v) => v !== null);
+      const firstY = filled.length ? filled[0] : 0;
+      const lastY = filled.length ? filled[filled.length - 1] : 0;
+      const shift = S.H * 0.495 - (firstY + lastY) / 2;
+
+      // 4) 逐行逐字落位。宽度用「前缀累加」量，这样连笔字的字距/字偶距（kerning）
+      //    跟整行绘制完全一致；逐字单独 measure 会把 kerning 丢掉，连笔会错位。
+      ctx.font = "400 " + size + "px " + TEXT_FONT;
       let boxX0 = Infinity;
       let boxX1 = -Infinity;
-      let y = blockTop;
-      lines.forEach((text, li) => {
-        const sp = spec[Math.min(li, spec.length - 1)];
-        if (li === 0) {
-          y = blockTop;
-        } else if (li === 1) {
-          y = blockTop + 44 * scale;
-        } else {
-          y = blockTop + 44 * scale + 40 * scale;
-        }
-        const font = "400 " + sp.size + "px " + FONT_STACK;
-        ctx.font = font;
-        ctx.textAlign = "left";
-        ctx.textBaseline = "middle";
+      let opener = true; // 是不是某一节的第一行（这一行要少挨雨打）
 
-        const chars = Array.from(text);
-        let widths = chars.map((ch) => ctx.measureText(ch).width);
-        let fs = sp.size;
-        const maxW = S.W * 0.86;
-        const measureTotal = () =>
-          widths.reduce((a, b) => a + b, 0) + sp.track * Math.max(0, chars.length - 1);
-        let total = measureTotal();
-        // 放不下就压字号，压完必须重新量一遍，否则字宽和位置会错开（会整体偏右）
-        if (total > maxW) {
-          const k = maxW / total;
-          fs = sp.size * k;
-          ctx.font = "400 " + fs + "px " + FONT_STACK;
-          widths = chars.map((ch) => ctx.measureText(ch).width);
-          total = measureTotal();
+      lines.forEach((text, li) => {
+        const yy = ys[li];
+        if (yy == null) {
+          opener = true;
+          return;
         }
+        const chars = Array.from(text);
+        const cum = [0];
+        for (let i = 1; i <= chars.length; i++) {
+          cum.push(ctx.measureText(chars.slice(0, i).join("")).width);
+        }
+        const total = cum[chars.length] + track * Math.max(0, chars.length - 1);
         let x = (S.W - total) / 2;
+        const cy = yy + shift;
         if (x < boxX0) boxX0 = x;
         if (x + total > boxX1) boxX1 = x + total;
-        chars.forEach((ch, i) => {
+
+        for (let i = 0; i < chars.length; i++) {
+          const ch = chars[i];
+          const a0 = cum[i];
+          const a1 = cum[i + 1];
+          // x 此刻就是本字的左边界（循环末尾按字宽推进），所以字心 = x + 半个字宽。
+          // ⚠️ 别写成 (a0+a1)/2：a0/a1 是**累计**宽度，那样会把 cum[i] 再算一遍，
+          //    越往后越偏，整行最后会铺到屏幕外（这版就踩过，8 行诗直接飞出画布）。
+          const gx = x + (a1 - a0) / 2;
           if (ch.trim()) {
             S.glyphs.push({
               ch: ch,
-              x: x + widths[i] / 2,
-              y: y,
-              hx: x + widths[i] / 2,
-              hy: y,
-              size: fs,
-              alpha: sp.alpha,
+              x: gx,
+              y: cy,
+              hx: gx,
+              hy: cy,
+              size: size,
+              alpha: 1,
               /** 之后每秒掉多少不透明度（进雾散时会被调到很快，字就"化进雾里"） */
               decay: 0.34,
-              /** 第几行（0 品牌小字 / 1 主句 / 2 副句）：主句要少挨打 */
+              /** 第几行（物理行，含空行）：瞄准打散时要避开每节的开头 */
               line: li,
+              opener: opener,
               rot: 0,
               vx: 0,
               vy: 0,
@@ -599,22 +663,75 @@ type FogState = any;
               sc: 1,
             });
           }
-          x += widths[i] + sp.track;
-        });
+          x += a1 - a0 + track;
+        }
+        opener = false;
       });
       ctx.restore();
 
       // 文字块的包围盒：给「字后面的那层薄墨」定位用
-      if (boxX1 > boxX0) {
-        const lineH = 46 * scale;
+      if (boxX1 > boxX0 && filled.length) {
         S.textBox = {
           x0: boxX0,
           x1: boxX1,
-          y0: blockTop - lineH * 0.62,
-          y1: blockTop + 84 * scale + lineH * 0.42,
+          y0: firstY + shift - size * 0.95,
+          y1: lastY + shift + size * 1.05,
         };
-      } else {
-        S.textBox = null;
+      }
+
+      buildGlyphSprites(size);
+    }
+
+    /**
+     * 逐字精灵：把「暖暗晕 + 白字本体 + 湿光」烘成一张小位图，每帧只 drawImage。
+     *
+     * 为什么必须这么做：8 行诗 ≈ 330 个字（老的三行文案只有 22 个）。每个字画两遍带
+     * `shadowBlur` 的 fillText，一帧 660 次阴影绘制，中低端手机会直接掉到 20fps。
+     * 精灵只在排版变化时重建（改文案/改字号/旋屏），每帧只做 330 次 drawImage。
+     *
+     * 阴影是烘在位图里的：背景不会"透过"暗晕 —— 因为精灵本身就是「先晕后字」的
+     * 正确叠加顺序，再整体按 alpha 合成，跟直接画的结果一致。
+     */
+    function buildGlyphSprites(size) {
+      S.sprites = new Map();
+      const pad = Math.ceil(size * 1.15) + 8;
+      const boxH = Math.ceil(size * 1.55);
+      const set = new Set();
+      for (const g of S.glyphs) set.add(g.ch);
+
+      for (const ch of set) {
+        try {
+          ctx.font = "400 " + size + "px " + TEXT_FONT;
+          const adv = Math.max(1, ctx.measureText(ch).width);
+          const cw = Math.ceil(adv + pad * 2);
+          const chh = Math.ceil(boxH + pad * 2);
+          const c = makeCanvas(cw * S.DPR, chh * S.DPR);
+          const g2 = c.getContext("2d");
+          g2.scale(S.DPR, S.DPR);
+          g2.font = "400 " + size + "px " + TEXT_FONT;
+          g2.textAlign = "center";
+          g2.textBaseline = "middle";
+          const cx = cw / 2;
+          const cy = chh / 2;
+
+          // 第一遍：暖暗晕。白色字压在浅粉花瓣上，没有这层字就散掉了。
+          // shadowBlur 不受 CTM 影响（见交接 10.5），所以这里跟以前一样不乘 DPR。
+          g2.shadowColor = "rgba(104,44,62,0.62)";
+          g2.shadowBlur = 10 * s();
+          g2.shadowOffsetY = 1.2 * s();
+          g2.fillStyle = "rgba(104,44,62,0.5)";
+          g2.fillText(ch, cx, cy);
+          // 第二遍：白字本体 + 一点点湿光。光晕要小，字才"清晰"而不是发糊。
+          g2.shadowColor = "rgba(255,255,255,0.24)";
+          g2.shadowBlur = 5 * s();
+          g2.shadowOffsetY = 0;
+          g2.fillStyle = "rgba(255,255,255,1)";
+          g2.fillText(ch, cx, cy);
+
+          S.sprites.set(ch, { cv: c, w: cw, h: chh });
+        } catch (e) {
+          /* 单个字烘失败就退回逐帧 fillText，不影响整屏 */
+        }
       }
     }
 
@@ -625,8 +742,8 @@ type FogState = any;
       if (!b) return;
       const cx = (b.x0 + b.x1) / 2;
       const cy = (b.y0 + b.y1) / 2;
-      const r = Math.max(90 * s(), (b.x1 - b.x0) * 0.54);
-      const ry = Math.max(56 * s(), (b.y1 - b.y0) * 0.78);
+      const r = Math.max(120 * s(), (b.x1 - b.x0) * 0.72);
+      const ry = Math.max(80 * s(), (b.y1 - b.y0) * 0.62);
       const k = (1 - smoothstep(0.1, 0.7, p)) * clamp(cfg.scrim, 0, 1);
       if (k <= 0.004) return;
       ctx.save();
@@ -634,8 +751,8 @@ type FogState = any;
       ctx.scale(1, ry / r);
       const g = ctx.createRadialGradient(0, 0, 0, 0, 0, r);
       g.addColorStop(0, "rgba(96,38,56," + (0.3 * k).toFixed(3) + ")");
-      g.addColorStop(0.42, "rgba(96,38,56," + (0.22 * k).toFixed(3) + ")");
-      g.addColorStop(0.72, "rgba(96,38,56," + (0.09 * k).toFixed(3) + ")");
+      g.addColorStop(0.42, "rgba(96,38,56," + (0.21 * k).toFixed(3) + ")");
+      g.addColorStop(0.72, "rgba(96,38,56," + (0.08 * k).toFixed(3) + ")");
       g.addColorStop(1, "rgba(96,38,56,0)");
       ctx.fillStyle = g;
       ctx.beginPath();
@@ -713,17 +830,24 @@ type FogState = any;
       g.sc = 1;
     }
 
-    /** 打散的余波：附近还完好的字被挤歪一点 —— 这就是「字句松散」 */
-    function softenNear(px, py, radius, amount) {
+    /** 打散的余波：附近还完好的字被挤歪一点 —— 这就是「字句松散」。
+     *  radiusY 省略时就是圆；手点用的是扁椭圆（见 shatterAt），
+     *  这样余波不会把上一行/下一行也一起挤歪。 */
+    function softenNear(px, py, radius, amount, radiusY) {
+      const ry = radiusY || radius;
       for (const g of S.glyphs) {
         if (g.loose >= 0.999) continue;
         const dx = g.x - px;
         const dy = g.y - py;
-        const d = Math.hypot(dx, dy);
-        if (d > radius || d < 0.001) continue;
-        const f = (1 - d / radius) * amount;
-        g.x += (dx / d) * f * rnd(0.6, 1.4);
-        g.y += (dy / d) * f * 0.45 + rnd(-0.6, 0.9) * f;
+        // 归一到椭圆坐标里算距离，圆时等价于原来的 hypot
+        const ux = dx / radius;
+        const uy = dy / ry;
+        const d = Math.hypot(ux, uy);
+        if (d > 1 || d < 1e-4) continue;
+        const f = (1 - d) * amount;
+        const L = Math.hypot(dx, dy) || 1;
+        g.x += (dx / L) * f * rnd(0.6, 1.4);
+        g.y += (dy / L) * f * 0.45 + rnd(-0.6, 0.9) * f;
         g.rot += rnd(-0.05, 0.05) * f * 0.5;
         g.alpha = Math.max(0.45, g.alpha - 0.012 * f);
       }
@@ -736,11 +860,11 @@ type FogState = any;
     function aimDrop() {
       const cands = S.glyphs.filter((g) => g.loose < 0.999);
       if (!cands.length) return;
-      // 主句是画面的主角，尽量让它完整：多数瞄准落在小字/副句上。
-      // 主句也会挨打，但概率低 —— 这样停留几分钟也不会出现"整句被吃掉"。
-      const side = cands.filter((g) => g.line !== 1);
-      const main = cands.filter((g) => g.line === 1);
-      const pool = side.length > 0 && (main.length === 0 || Math.random() < 0.7) ? side : main;
+      // 每节的第一行是诗的"起句"，尽量让它完整；其余行都可以被打散。
+      // 这样停留一两分钟，也能看出「哪一行被雨啃掉了」，而不是句句都缺字。
+      const openers = cands.filter((g) => g.opener);
+      const body = cands.filter((g) => !g.opener);
+      const pool = body.length > 0 && (openers.length === 0 || Math.random() < 0.78) ? body : openers;
       const g = pool[Math.floor(Math.random() * pool.length)];
       const d = spawnDrop(true);
       d.y = -rnd(40, 150);
@@ -750,20 +874,23 @@ type FogState = any;
       S.rain.push(d);
     }
 
-    function shatterAt(px, py, radius, power, hard) {
-      const r2 = radius * radius;
+    /** 以 (px,py) 为心打散一片字。
+     *  radius / radiusY 是椭圆的横向、纵向半径 —— 手点是「一行左右」的扁椭圆，
+     *  雨是接近圆的小坑。省略 radiusY 就按圆算。 */
+    function shatterAt(px, py, radius, power, hard, radiusY) {
+      const ry = radiusY || radius;
       let hit = 0;
       for (const g of S.glyphs) {
         if (g.loose >= 0.999) continue;
-        const dx = g.x - px;
-        const dy = g.y - py;
-        if (dx * dx + dy * dy <= r2) {
+        const ux = (g.x - px) / radius;
+        const uy = (g.y - py) / ry;
+        if (ux * ux + uy * uy <= 1) {
           loosen(g, px, py, power, hard);
           hit++;
         }
       }
       spawnRipple(px, py, power * (hard ? 1.6 : 0.8));
-      softenNear(px, py, radius * 1.5, hard ? 3.2 : 1.4);
+      softenNear(px, py, radius * 1.5, hard ? 3.2 : 1.4, ry * 1.5);
       if (hard) {
         spawnPuff(px, py, 6 * s(), 1.3);
         spawnPuff(px, py, 10 * s(), 0.9);
@@ -816,11 +943,11 @@ type FogState = any;
           S.rain.splice(idx, 1);
         }
 
-        // 每隔几秒让一颗雨"瞄准"一个字：保证观众一定能看到字被雨打散，
-        // 但间隔要够长 —— 开屏停留可能就几秒，字不能一上来就被打光。
+        // 每隔几秒让一颗雨"瞄准"一个字：保证观众一定能看到字被雨打散。
+        // 2026-12-03 用户「击碎字符的频率再快一点」：5~8s → 2.6~3.8s。
         S.aim -= dt;
         if (S.aim <= 0) {
-          S.aim = rnd(5, 8);
+          S.aim = rnd(2.6, 3.8);
           aimDrop();
         }
 
@@ -828,8 +955,9 @@ type FogState = any;
           d.x += d.vx * dt;
           d.y += d.vy * dt;
           // 路过文字：把字打散。瞄准的那颗随时算数，顺路碰上的要拉开间隔，
-          // 否则十几颗雨滴会在头两秒把整句字吃光。
-          if (!d.wet && d.y > 0 && (d.aimed || S.t - S.lastShatter > 2.2)) {
+          // 否则十几颗雨滴会在头两秒把整首诗啃出十几个窟窿。
+          // 2026-12-03 用户要求更快：顺路命中的冷却 3.2s → 1.6s。
+          if (!d.wet && d.y > 0 && (d.aimed || S.t - S.lastShatter > 1.6)) {
             const r2 = 300 * s() * s();
             for (const g of S.glyphs) {
               if (g.loose >= 0.999) continue;
@@ -978,28 +1106,35 @@ type FogState = any;
     function drawGlyphs() {
       if (!S.glyphs.length) return;
       const alphaBase = cfg.textAlpha;
+      const sprites = S.sprites;
       for (const g of S.glyphs) {
         const a = clamp(g.alpha * alphaBase, 0, 1);
         if (a <= 0.01) continue;
+        const sp = sprites ? sprites.get(g.ch) : null;
         ctx.save();
         ctx.translate(g.x, g.y);
         if (g.rot) ctx.rotate(g.rot);
         if (g.sc !== 1) ctx.scale(g.sc, g.sc);
-        ctx.font = "400 " + g.size + "px " + FONT_STACK;
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        // 第一遍：暖暗晕 —— 白色字压在浅粉花瓣上，没有这层就散了
-        ctx.shadowColor = "rgba(104,44,62," + (0.62 * a).toFixed(3) + ")";
-        ctx.shadowBlur = 10 * s();
-        ctx.shadowOffsetY = 1.2 * s();
-        ctx.fillStyle = "rgba(104,44,62," + (0.5 * a).toFixed(3) + ")";
-        ctx.fillText(g.ch, 0, 0);
-        // 第二遍：白字本体 + 一点点湿光。光晕要小，字才"清晰"而不是发糊
-        ctx.shadowColor = "rgba(255,255,255," + (0.24 * a).toFixed(3) + ")";
-        ctx.shadowBlur = (g.loose ? 14 : 5) * s();
-        ctx.shadowOffsetY = 0;
-        ctx.fillStyle = "rgba(255,255,255," + a.toFixed(3) + ")";
-        ctx.fillText(g.ch, 0, 0);
+        if (sp) {
+          // 暗晕和白字已经烘在一张位图里了（见 buildGlyphSprites）
+          ctx.globalAlpha = a;
+          ctx.drawImage(sp.cv, -sp.w / 2, -sp.h / 2, sp.w, sp.h);
+        } else {
+          // 兜底：精灵烘失败的字还是老老实实画两遍
+          ctx.font = "400 " + g.size + "px " + TEXT_FONT;
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.shadowColor = "rgba(104,44,62," + (0.62 * a).toFixed(3) + ")";
+          ctx.shadowBlur = 10 * s();
+          ctx.shadowOffsetY = 1.2 * s();
+          ctx.fillStyle = "rgba(104,44,62," + (0.5 * a).toFixed(3) + ")";
+          ctx.fillText(g.ch, 0, 0);
+          ctx.shadowColor = "rgba(255,255,255," + (0.24 * a).toFixed(3) + ")";
+          ctx.shadowBlur = 5 * s();
+          ctx.shadowOffsetY = 0;
+          ctx.fillStyle = "rgba(255,255,255," + a.toFixed(3) + ")";
+          ctx.fillText(g.ch, 0, 0);
+        }
         ctx.restore();
       }
     }
@@ -1206,7 +1341,6 @@ type FogState = any;
       S.enterAt = S.t;
       S.enterPoint.x = px == null ? S.W / 2 : px;
       S.enterPoint.y = py == null ? S.H / 2 : py;
-      hint.style.opacity = "0";
       buildDissolve();
       buildDreamBlur();
       // 字先散：不是"炸飞"，是化进雾里 —— 所以推力小、淡出快。
@@ -1259,7 +1393,9 @@ type FogState = any;
       S.lastTap = now;
       S.lastTapX = p.x;
       S.lastTapY = p.y;
-      shatterAt(p.x, p.y, 78 * s(), 1.25, true);
+      // 手点的打散范围：横向约「一行字」宽（±70），纵向只够到当前这一行（±26），
+      // 不会把上下两行的字一起掀掉 —— 用户 2026-12-03「打散的部分小一点，在一行左右」。
+      shatterAt(p.x, p.y, 70 * s(), 1.25, true, 26 * s());
       if (navigator.vibrate) {
         try {
           navigator.vibrate(8);
@@ -1267,10 +1403,7 @@ type FogState = any;
           /* 有些浏览器禁震动 */
         }
       }
-      // 点一下就把提示永久收掉：用户已经会了
-      hint.style.opacity = "0";
     }
-
     canvas.addEventListener("pointerup", onPointerUp);
 
     // ── 尺寸 ──────────────────────────────────────────────────────────────
@@ -1322,9 +1455,10 @@ type FogState = any;
             canvasCss: canvas.getBoundingClientRect().width,
             canvasPx: canvas.width,
             glyphs: S.glyphs.length,
-            mainSize: Math.round(S.glyphs.length ? S.glyphs[3].size * 10 : 0) / 10,
+            textSize: Math.round(S.glyphs.length ? S.glyphs[0].size * 10 : 0) / 10,
             xs: S.glyphs.slice(0, 3).map((g) => Math.round(g.x)),
             xend: Math.round(S.glyphs[S.glyphs.length - 1].x),
+            yend: Math.round(S.glyphs[S.glyphs.length - 1].y),
           })
         );
       } catch (e) {
@@ -1333,12 +1467,6 @@ type FogState = any;
       S.state = "live";
       S.last = 0;
       S.raf = requestAnimationFrame(frame);
-      setTimeout(() => {
-        if (S.state === "live") hint.style.opacity = "1";
-      }, 1400);
-      setTimeout(() => {
-        if (S.state === "live") hint.style.opacity = "0.55";
-      }, 8000);
     }
 
     function destroy() {
@@ -1353,11 +1481,6 @@ type FogState = any;
         container.removeChild(canvas);
       } catch (e) {
         /* 已经不在树上了 */
-      }
-      try {
-        container.removeChild(hint);
-      } catch (e) {
-        /* 同上 */
       }
     }
 
@@ -1382,27 +1505,44 @@ type FogState = any;
       });
     }
 
+    /** 等正文字体就位再排版。
+     *  canvas 画字不会触发字体加载，也不吃 font-display —— 字体没到就直接用 fallback
+     *  画一遍，而且永远不重画（开屏只有一次机会）。所以必须显式 load 并等它。
+     *  失败要静默放行：字体挂了就用宋体兜底，不能把开屏卡死。 */
+    function loadTextFont() {
+      try {
+        if (typeof document === "undefined" || !document.fonts || typeof document.fonts.load !== "function") {
+          return Promise.resolve();
+        }
+        return document.fonts.load('400 32px "LoveLight"').then(
+          () => undefined,
+          () => undefined
+        );
+      } catch (e) {
+        return Promise.resolve();
+      }
+    }
+
     let disposed = false;
-    loadImage(cfg.bgUrl || (opts.bgUrl as string))
-      .then((img) => {
-        if (disposed) return;
-        S.img = img;
-        boot();
-      })
-      .catch((err) => {
-        console.warn("[splash] wallpaper load failed:", err);
-        // 壁纸挂了也别白屏：铺一层雾粉底色继续播
-        const c = makeCanvas(8, 8);
-        const cc = c.getContext("2d");
-        const g = cc.createLinearGradient(0, 0, 8, 8);
-        g.addColorStop(0, "#f6d9df");
-        g.addColorStop(0.5, "#e9c9d2");
-        g.addColorStop(1, "#d9b6c4");
-        cc.fillStyle = g;
-        cc.fillRect(0, 0, 8, 8);
-        S.img = c;
-        boot();
-      });
+    const bgd = loadImage(cfg.bgUrl || (opts.bgUrl as string)).catch((err) => {
+      console.warn("[splash] wallpaper load failed:", err);
+      // 壁纸挂了也别白屏：铺一层雾粉底色继续播
+      const c = makeCanvas(8, 8);
+      const cc = c.getContext("2d");
+      const g = cc.createLinearGradient(0, 0, 8, 8);
+      g.addColorStop(0, "#f6d9df");
+      g.addColorStop(0.5, "#e9c9d2");
+      g.addColorStop(1, "#d9b6c4");
+      cc.fillStyle = g;
+      cc.fillRect(0, 0, 8, 8);
+      return c;
+    });
+
+    Promise.all([bgd, loadTextFont()]).then(([img]) => {
+      if (disposed) return;
+      S.img = img;
+      boot();
+    });
 
     return {
       enter: () => enter(S.W / 2, S.H / 2),
@@ -1424,6 +1564,8 @@ type FogState = any;
         render();
       },
       _state: S,
+      /** 仅供预览页自检：在 (x,y) 处模拟一次单击打散 */
+      _tap: (x, y) => shatterAt(Number(x) || S.W / 2, Number(y) || S.H / 2, 70 * s(), 1.25, true, 26 * s()),
       _dispose: () => {
         disposed = true;
         destroy();
