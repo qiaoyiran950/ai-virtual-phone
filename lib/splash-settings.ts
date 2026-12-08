@@ -68,6 +68,15 @@ function writeSplashFirstPaintId(id: SplashId): void {
   }
 }
 
+/**
+ * 补写首屏提示键。给 MainApp 用：如果提示键缺失（localStorage 被清、被拦、
+ * 或用户是在另一个存储分区里选的），KV 水合完后用真实设置补写一次，
+ * 下次刷新就能直接命中，不用再走"先经典再切"。
+ */
+export function persistSplashFirstPaintId(id: SplashId): void {
+  writeSplashFirstPaintId(id);
+}
+
 // ── 缓存与订阅（与 mascot-settings 同一套写法） ──
 
 let cachedRaw: string | null | undefined;

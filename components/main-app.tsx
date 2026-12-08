@@ -16,7 +16,11 @@ import { getThemeAssetMap, readThemeProfile } from "@/lib/theme-storage";
 import { resolveActiveIconSkins, type ThemeProfile } from "@/lib/theme-types";
 import { hasPendingMcpOAuthCallback } from "@/lib/tool-executor";
 import { shouldRequestPwaFullscreen } from "@/lib/pwa-display-mode";
-import { readSplashFirstPaintId } from "@/lib/splash-settings";
+import {
+  loadSplashSettings,
+  persistSplashFirstPaintId,
+  readSplashFirstPaintId,
+} from "@/lib/splash-settings";
 
 const TEXT = {
   loading: "\u52A0\u8F7D\u4E2D...",
@@ -153,7 +157,25 @@ async function warmBuiltinFonts(shouldStop: () => boolean): Promise<void> {
 function SplashScreen({ ready = false, onEnter }: { ready?: boolean; onEnter?: () => void }) {
   // 开屏选择存在 localStorage 的同步提示键里：首帧就能读到，不会出现
   // 「先播默认动画、KV 水合完再闪切」。非法/缺失都收敛到默认动画。
-  const [splashId] = useState(() => readSplashFirstPaintId());
+  const [splashId, setSplashId] = useState(() => readSplashFirstPaintId());
+
+  // 兜底纠偏：提示键缺失（localStorage 被清/被拦/在另一个存储分区里选的）或还停在
+  // 默认值时，等 KV 水合完就用真实设置补写一次提示键并切过去 —— 否则会出现
+  // 「设置里选了雾玻璃，重开还是经典」而且永远不生效。
+  // 只从 classic 升到非 classic，不反向覆盖：提示键已经是 fog 时这里完全不动，
+  // 避免"KV 写入失败"把用户已经生效的选择降级回去。
+  useEffect(() => {
+    if (!ready) return;
+    try {
+      const saved = loadSplashSettings().activeId;
+      if (saved === "classic" || saved === splashId) return;
+      persistSplashFirstPaintId(saved);
+      setSplashId(saved);
+    } catch {
+      /* 纠偏失败不影响开屏，最多还是播经典 */
+    }
+  }, [ready, splashId]);
+
   return (
     <main className="app-root splash-root">
       <section
